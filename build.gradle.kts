@@ -12,6 +12,7 @@ dependencies {
     implementation("com.backblaze.b2:b2-sdk-httpclient:6.5.0")
     implementation("ai.djl:api:0.40.0")
     implementation("ai.djl.onnxruntime:onnxruntime-engine:0.40.0")
+    implementation("com.google.code.gson:gson:2.11.0")
     implementation("org.slf4j:slf4j-simple:2.0.17")
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
