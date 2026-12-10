@@ -37,9 +37,11 @@ public final class Consumer {
             if (!Sha1.of(frame).equalsIgnoreCase(e.frameSha1()) || !Sha1.of(det).equalsIgnoreCase(e.detectionsSha1())) {
                 throw new CaptureException(CaptureException.BATCH, "checksum mismatch for frame " + e.frameId() + "; the batch is not intact");
             }
+            Path f = confined(outDir, e.frame());
+            Path d = confined(outDir, e.detections());
             try {
-                Files.write(outDir.resolve(e.frame()), frame);
-                Files.write(outDir.resolve(e.detections()), det);
+                Files.write(f, frame);
+                Files.write(d, det);
             } catch (IOException ex) {
                 throw new CaptureException(CaptureException.CONFIG, "cannot write to " + outDir, ex);
             }
@@ -73,6 +75,12 @@ public final class Consumer {
             Thread.currentThread().interrupt();
             throw new CaptureException(CaptureException.B2, "download interrupted", e);
         }
+    }
+
+    private static Path confined(Path root, String rel) throws CaptureException {
+        Path p = root.resolve(rel).normalize();
+        if (!p.startsWith(root.normalize())) throw new CaptureException(CaptureException.BATCH, "manifest names a path outside the output directory");
+        return p;
     }
 
     private static String enc(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20"); }

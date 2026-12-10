@@ -40,7 +40,8 @@ public final class Producer {
         Collections.reverse(order);
         int i = 0;
         for (Path p : order) {
-            store.upload(config.batchPrefix(batchId) + "frames/" + p.getFileName(), read(p), "image/jpeg");
+            store.upload(config.batchPrefix(batchId) + "frames/" + p.getFileName(), read(p),
+                p.getFileName().toString().toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg");
             log.printf("uploaded frame %d/%d%n", ++i, order.size());
         }
         store.upload(config.batchPrefix(batchId) + "descriptor.json", Json.write(new Json.Descriptor(batchId, entries)), "application/json");

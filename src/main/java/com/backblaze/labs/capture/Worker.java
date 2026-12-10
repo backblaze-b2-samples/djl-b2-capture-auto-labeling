@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -50,52 +49,81 @@ public final class Worker {
     public void hint(String objectName) { hinted.add(objectName); }
 
     public void runForever() throws CaptureException, InterruptedException {
+        long backoff = 0;
         while (!stop) {
-            int done = runPass();
+            int done;
+            try {
+                done = pass(true);
+                backoff = 0;
+            } catch (CaptureException e) {
+                if (e.exitCode() != CaptureException.B2) throw e;
+                backoff = Math.min(60, Math.max(1, backoff * 2));
+                log.printf("B2 error, retrying in %ds: %s%n", backoff, e.getMessage());
+                for (long t = 0; t < backoff * 5 && !stop; t++) Thread.sleep(200);
+                continue;
+            }
             long deadline = System.currentTimeMillis() + config.pollSeconds * 1000L;
             while (!stop && System.currentTimeMillis() < deadline && (done == 0 && hinted.isEmpty())) Thread.sleep(200);
             hinted.clear();
         }
     }
 
-    /** One full scan from the prefix start (so late arrivals that sort earlier are still found). Returns frames processed. */
-    public int runPass() throws CaptureException {
+    /** One full scan from the prefix start (so late arrivals that sort earlier are still found). Returns frames processed. Throws on any failure. */
+    public int runPass() throws CaptureException { return pass(false); }
+
+    /** The continuous service's pass: a failing batch is logged and skipped, other batches still run. */
+    int runTolerantPass() throws CaptureException { return pass(true); }
+
+    private final Set<String> reported = new HashSet<>();
+
+    /**
+     * A tolerant pass (the continuous service) logs one line for a batch that fails for its own reasons (bad frame,
+     * descriptor mismatch) and carries on with the other batches; B2 errors always propagate so the caller can back off.
+     */
+    private int pass(boolean tolerant) throws CaptureException {
         Json.State state = loadState();
-        Set<String> finalized = new HashSet<>(state.finalized());
-        Map<String, B2FileVersion> names = store.list(config.capturePrefix());
-        Map<String, List<B2FileVersion>> frames = new LinkedHashMap<>();
-        Set<String> batches = new TreeSet<>();
-        Pattern p = Pattern.compile("^" + Pattern.quote(config.capturePrefix()) + "([^/]+)/(frames/[^/]+|descriptor\\.json|manifest\\.json|detections/[^/]+)$");
-        for (Map.Entry<String, B2FileVersion> e : names.entrySet()) {
-            Matcher m = p.matcher(e.getKey());
-            if (!m.matches()) continue;
-            batches.add(m.group(1));
-            // Only images under frames/ are inferred; detections/, descriptor and manifest are never inputs.
-            if (m.group(2).startsWith("frames/") && FRAME_EXT.matcher(e.getKey()).find()) {
-                frames.computeIfAbsent(m.group(1), k -> new ArrayList<>()).add(e.getValue());
-            }
-        }
+        List<String> done = new ArrayList<>(state.finalized());
+        Set<String> finalized = new HashSet<>(done);
+        String[] cursor = {state.cursor()};
         int processed = 0;
-        String cursor = state.cursor();
-        List<String> done = new ArrayList<>(finalized);
-        for (String batch : batches) {
+        // Batch folders come from one delimiter listing; finished batches are skipped without listing their files.
+        for (String batch : new TreeSet<>(store.listFolders(config.capturePrefix()))) {
             if (stop) break;
             if (finalized.contains(batch)) continue;
-            List<B2FileVersion> fs = frames.getOrDefault(batch, List.of());
-            int i = 0;
-            for (B2FileVersion f : fs) {
-                i++;
-                String detName = detectionName(batch, f.getFileName());
-                if (names.containsKey(detName)) continue;     // durable result already exists (replay)
-                inferFrame(batch, f, i, fs.size());
-                cursor = f.getFileName();
-                processed++;
-                saveState(new Json.State(cursor, done));      // checkpoint only after the output is durable
+            try {
+                processed += processBatch(batch, cursor, done);
+                reported.remove(batch);
+            } catch (CaptureException e) {
+                if (!tolerant || e.exitCode() == CaptureException.B2) throw e;
+                if (reported.add(batch + e.getMessage())) log.printf("batch %s skipped for now: %s%n", batch, e.getMessage());
             }
-            if (finalizeBatch(batch)) {
-                done.add(batch);
-                saveState(new Json.State(cursor, done));
-            }
+        }
+        return processed;
+    }
+
+    private int processBatch(String batch, String[] cursor, List<String> done) throws CaptureException {
+        String prefix = config.batchPrefix(batch);
+        Map<String, B2FileVersion> names = store.list(prefix);
+        List<B2FileVersion> fs = new ArrayList<>();
+        for (Map.Entry<String, B2FileVersion> e : names.entrySet()) {
+            // Only images directly under frames/ are inferred; detections/, the descriptor, the manifest and state are never inputs.
+            String rel = e.getKey().substring(prefix.length());
+            if (rel.startsWith("frames/") && rel.indexOf('/', 7) < 0 && FRAME_EXT.matcher(rel).find()) fs.add(e.getValue());
+        }
+        int processed = 0;
+        int i = 0;
+        for (B2FileVersion f : fs) {
+            i++;
+            if (stop) break;
+            if (names.containsKey(detectionName(batch, f.getFileName()))) continue;   // durable result already exists (replay)
+            inferFrame(batch, f, i, fs.size());
+            cursor[0] = f.getFileName();
+            processed++;
+            saveState(new Json.State(cursor[0], done));                              // checkpoint only after the output is durable
+        }
+        if (!stop && finalizeBatch(batch)) {
+            done.add(batch);
+            saveState(new Json.State(cursor[0], done));
         }
         return processed;
     }

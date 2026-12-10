@@ -20,7 +20,7 @@ public final class Demo {
 
     public static void run(Config base, Path modelFile, Path framesDir, Path outDir, PrintStream out) throws Exception {
         Config c = base.withWorkPrefix("create-sample/djl-b2-capture-auto-labeling/" + nonce() + "/");
-        try (B2Store store = new B2Store(c)) {
+        try (B2Store store = new B2Store(c).trackWrites()) {
             try {
                 out.println("stage 1/5: uploading the pinned model");
                 Producer.uploadModel(c, store, modelFile);
@@ -31,7 +31,9 @@ public final class Demo {
                     Thread t = new Thread(() -> {
                         try { worker.runForever(); } catch (Exception e) { out.println("worker stopped: " + e.getMessage()); }
                     });
+                    t.setDaemon(true);
                     t.start();
+                    try {
                     out.println("stage 3/5: uploading a batch (frames out of order, descriptor last)");
                     Producer.uploadBatch(c, store, "demo-batch", framesDir, out);
                     out.println("stage 4/5: waiting for the manifest");
@@ -40,8 +42,10 @@ public final class Demo {
                         if (System.currentTimeMillis() > deadline) throw new CaptureException(CaptureException.BATCH, "no manifest within 5 minutes");
                         Thread.sleep(1000);
                     }
-                    worker.stop();
-                    t.join();
+                    } finally {
+                        worker.stop();
+                        t.join(30_000);
+                    }
                 }
                 out.println("stage 5/5: handing off the batch to a key-less consumer");
                 Handoff.Grant g = Handoff.issue(c, store, "demo-batch", 120);

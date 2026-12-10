@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Optional Event Notifications entry point. Signatures are verified with the SDK's
@@ -19,7 +18,11 @@ public final class Webhook implements AutoCloseable {
     public static final String SIGNATURE_HEADER = "X-Bz-Event-Notification-Signature";
 
     private final HttpServer server;
-    private final Set<String> seen = ConcurrentHashMap.newKeySet();
+    private static final int REMEMBER_EVENTS = 10_000;
+    private final Set<String> seen = java.util.Collections.newSetFromMap(java.util.Collections.synchronizedMap(
+        new java.util.LinkedHashMap<String, Boolean>() {
+            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> e) { return size() > REMEMBER_EVENTS; }
+        }));
 
     public Webhook(int port, String secret, java.util.function.Consumer<String> onObject, java.io.PrintStream log) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);

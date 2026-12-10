@@ -26,6 +26,10 @@ public final class B2Store implements AutoCloseable {
     private final B2StorageClient client;
     private final B2Bucket bucket;
     private final List<B2FileVersion> written = new ArrayList<>();
+    private volatile boolean trackWrites;
+    private volatile java.io.PrintStream progress = System.out;
+    private static final int PROGRESS_FROM_BYTES = 1_000_000;
+    private static final long PROGRESS_EVERY_MS = 3000;
 
     public B2Store(Config config) throws CaptureException {
         try {
@@ -39,15 +43,33 @@ public final class B2Store implements AutoCloseable {
         }
     }
 
+    /** Remember every version written so {@link #deleteWritten()} can remove them (demo and tests only; a service must not). */
+    public B2Store trackWrites() { trackWrites = true; return this; }
+
+    public B2Store progressTo(java.io.PrintStream out) { progress = out; return this; }
+
     public String bucketName() { return bucket.getBucketName(); }
 
     /** Uploads with uploadSmallFile and remembers the exact version written, for {@link #deleteWritten()}. */
     public B2FileVersion upload(String name, byte[] data, String contentType) throws CaptureException {
         try {
-            B2UploadFileRequest req = B2UploadFileRequest.builder(bucket.getBucketId(), name, contentType,
-                B2ByteArrayContentSource.build(data)).build();
-            B2FileVersion v = client.uploadSmallFile(req);
-            synchronized (written) { written.add(v); }
+            B2UploadFileRequest.Builder b = B2UploadFileRequest.builder(bucket.getBucketId(), name, contentType,
+                B2ByteArrayContentSource.build(data));
+            if (data.length >= PROGRESS_FROM_BYTES && progress != null) {
+                String shortName = name.substring(name.lastIndexOf('/') + 1);
+                long total = data.length;
+                long[] last = {System.currentTimeMillis()};
+                progress.printf("uploading %s (%d MB)%n", shortName, total / 1_000_000);
+                b.setListener(p -> {
+                    long now = System.currentTimeMillis();
+                    if (now - last[0] >= PROGRESS_EVERY_MS) {
+                        last[0] = now;
+                        progress.printf("uploading %s: %d%%%n", shortName, 100 * p.getBytesSoFar() / Math.max(1, total));
+                    }
+                });
+            }
+            B2FileVersion v = client.uploadSmallFile(b.build());
+            if (trackWrites) synchronized (written) { written.add(v); }
             return v;
         } catch (B2Exception e) {
             throw wrap("upload of " + name + " failed", e);
@@ -81,6 +103,20 @@ public final class B2Store implements AutoCloseable {
             Map<String, B2FileVersion> out = new LinkedHashMap<>();
             for (B2FileVersion v : client.fileNames(B2ListFileNamesRequest.builder(bucket.getBucketId()).setPrefix(prefix).build())) {
                 out.put(v.getFileName(), v);
+            }
+            return out;
+        } catch (B2Exception e) {
+            throw wrap("listing " + prefix + " failed", e);
+        }
+    }
+
+    /** Names of the batch folders directly under {@code prefix} (one cheap delimiter listing, no file contents). */
+    public List<String> listFolders(String prefix) throws CaptureException {
+        try {
+            List<String> out = new ArrayList<>();
+            for (B2FileVersion v : client.fileNames(B2ListFileNamesRequest.builder(bucket.getBucketId()).setPrefix(prefix).setDelimiter("/").build())) {
+                String n = v.getFileName();
+                if (n.endsWith("/")) out.add(n.substring(prefix.length(), n.length() - 1));
             }
             return out;
         } catch (B2Exception e) {

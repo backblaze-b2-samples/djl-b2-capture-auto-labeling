@@ -34,7 +34,7 @@ class PipelineTest {
         try { Config.load(); } catch (CaptureException e) { configured = false; }
         org.junit.jupiter.api.Assumptions.assumeTrue(configured, "B2 settings not set: skipping the real-B2 tests");
         cfg = Config.load().withWorkPrefix("create-sample/djl-b2-capture-auto-labeling/" + Demo.nonce() + "/");
-        store = new B2Store(cfg);
+        store = new B2Store(cfg).trackWrites();
         Producer.uploadModel(cfg, store, Path.of(".local/model/model.onnx"));
         detector = new Detector(ModelLoader.ensure(cfg, store), cfg.threshold);
     }
@@ -165,5 +165,15 @@ class PipelineTest {
         // The grant holds no application key.
         assertFalse(new com.google.gson.Gson().toJson(g).contains(cfg.key));
         assertThrows(CaptureException.class, () -> Handoff.issue(cfg, store, "complete", Handoff.MAX_SECONDS + 1));
+    }
+
+    @Test @Order(8) void aBadBatchDoesNotStopTheServiceFromProcessingOthers() throws Exception {
+        // "tampered" from the earlier test is still in the bucket and fails every strict pass.
+        assertThrows(CaptureException.class, () -> worker().runPass());
+        Producer.uploadBatch(cfg, store, "after-bad", frames("dog-on-dirt-road.jpg"), log);
+        int mark = logBytes.size();
+        assertEquals(1, worker().runTolerantPass());
+        assertNotNull(store.infoOrNull(cfg.batchPrefix("after-bad") + "manifest.json"));
+        assertTrue(logBytes.toString().substring(mark).contains("batch tampered skipped for now"));
     }
 }

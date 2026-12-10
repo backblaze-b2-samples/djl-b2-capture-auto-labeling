@@ -34,6 +34,7 @@ public final class Cli {
             case "upload-model": {
                 Config c = Config.load();
                 try (B2Store s = new B2Store(c)) {
+                    System.out.println("uploading the model (about 82 MB; progress prints every few seconds)");
                     Producer.uploadModel(c, s, Path.of(a.length > 1 ? a[1] : ".local/model/model.onnx"));
                     System.out.println("model uploaded and pinned by SHA-1");
                 }
@@ -64,7 +65,11 @@ public final class Cli {
                             hook.start();
                             System.out.println("webhook listening on 127.0.0.1:" + hook.port() + "/b2-events (put TLS in front of it)");
                         }
-                        Runtime.getRuntime().addShutdownHook(new Thread(w::stop));
+                        Thread main = Thread.currentThread();
+                        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                            w.stop();
+                            try { main.join(15_000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                        }));
                         System.out.println("worker running; polling every " + c.pollSeconds + "s (Ctrl-C to stop)");
                         w.runForever();
                         if (hook != null) hook.close();
@@ -75,7 +80,9 @@ public final class Cli {
             case "handoff": {
                 if (a.length < 2) { System.err.print(USAGE); return 2; }
                 Config c = Config.load();
-                int secs = a.length > 2 ? Integer.parseInt(a[2]) : 600;
+                int secs;
+                try { secs = a.length > 2 ? Integer.parseInt(a[2]) : 600; }
+                catch (NumberFormatException e) { throw new CaptureException(CaptureException.CONFIG, "token lifetime must be a whole number of seconds"); }
                 try (B2Store s = new B2Store(c)) {
                     Handoff.Grant g = Handoff.issue(c, s, a[1], secs);
                     System.out.println(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(g));

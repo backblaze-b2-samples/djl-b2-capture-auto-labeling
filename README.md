@@ -17,14 +17,18 @@ cp .env.example .env   # then fill in your B2 values
 make demo
 ```
 
-`make setup` (run by `make demo`) downloads the pinned model (82 MB) and verifies its SHA-256.
+`make setup` (run by `make demo`, needs `curl`) downloads the pinned model (82 MB) and verifies its SHA-256. The demo and tests then upload that model to your bucket, so expect **minutes** on a slow link: stage 1 prints a percentage every few seconds while it runs. Edit the placeholder values in `.env` before running.
 
 ## Expected output
 
-Copied from a real run on Apple M4 Max (osx-arm64, CPU only). Bucket, prefix and token never appear in it.
+Copied from a real run on Apple M4 Max (osx-arm64, CPU only); the repeated upload-percentage lines are abbreviated, and DJL also prints a few WARN/INFO lines to stderr (for example that CUDA is not supported, which is expected on CPU). Bucket, prefix and token never appear in it.
 
 ```text
 stage 1/5: uploading the pinned model
+uploading model.onnx (82 MB)
+uploading model.onnx: 5%
+[... one line every few seconds ...]
+uploading model.onnx: 100%
 stage 2/5: model verified (SHA-1 matches the pin); starting the worker
 stage 3/5: uploading a batch (frames out of order, descriptor last)
 uploaded frame 1/3
@@ -57,7 +61,7 @@ versions they wrote when they finish. `make clean` removes the local build, mode
 2. **Capture.** A producer uploads frames to `capture/<batch>/frames/` in any order and uploads `descriptor.json`
    (expected frame ids and SHA-1s) last.
 3. **Detect arrivals.** Each pass lists `capture/` with `fileNames` from the start of the prefix, so late arrivals that sort
-   earlier are still found. `state/worker.json` records the last checkpoint and finished batches, written only after output is durable.
+   earlier are still found. `state/worker.json` records the last processed frame (informational: every pass rescans from the start) and the finished batch ids, written only after output is durable. Finished batches are skipped without listing their files.
    With `--webhook`, verified Event Notifications prompt an immediate pass through the same code.
 4. **Infer.** Each frame is downloaded, checked against its stored SHA-1, run through RT-DETR on CPU, and written to
    `detections/<frame-id>.json` (classes, confidence, boxes, source identity, model SHA-1). Empty results are written explicitly.
@@ -100,6 +104,7 @@ recovery logic. No performance figures are claimed.
 ## Limits
 
 - One worker per state prefix; polling is the default and webhooks are optional and unproven against real events here.
+- A batch that fails for its own reasons (a frame that does not match its SHA-1, a bad descriptor) is logged and skipped while the service keeps serving other batches; B2 errors are retried with backoff. The finished-batch list in `state/worker.json` grows with history; prune it by hand if you retire old batches.
 - Frames are `.jpg` or `.png`; detection uses COCO's 80 classes at threshold 0.5.
 - The consumer download is the one plain HTTPS call outside the SDK, because the SDK cannot attach a download authorization to `downloadByName`.
 - No pricing, egress or performance claims.

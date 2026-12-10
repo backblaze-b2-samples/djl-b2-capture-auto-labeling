@@ -46,7 +46,12 @@ public final class Config {
         modelName = v.getOrDefault("B2_MODEL_NAME", "models/rtdetr_r18vd/model.onnx");
         modelSha1 = v.getOrDefault("B2_MODEL_SHA1", PINNED_MODEL_SHA1).toLowerCase();
         pollSeconds = intOf(v, "B2_POLL_SECONDS", 5);
-        threshold = Double.parseDouble(v.getOrDefault("B2_DETECTION_THRESHOLD", "0.5"));
+        try {
+            threshold = Double.parseDouble(v.getOrDefault("B2_DETECTION_THRESHOLD", "0.5").trim());
+        } catch (NumberFormatException e) {
+            throw new CaptureException(CaptureException.CONFIG, "B2_DETECTION_THRESHOLD must be a number between 0 and 1");
+        }
+        if (threshold <= 0 || threshold >= 1) throw new CaptureException(CaptureException.CONFIG, "B2_DETECTION_THRESHOLD must be between 0 and 1");
         cacheDir = Path.of(v.getOrDefault("B2_CACHE_DIR", ".local/cache"));
         webhookSecret = v.getOrDefault("B2_WEBHOOK_SECRET", "");
         webhookPort = intOf(v, "B2_WEBHOOK_PORT", 8080);

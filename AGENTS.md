@@ -47,6 +47,8 @@ Requires JDK 21 (`JAVA_HOME`) and Gradle (the `./gradlew` wrapper downloads its 
   `.env` and `.local/` stay gitignored. The handoff command is the only place a token is printed.
 - Detection and manifest output is deterministic (no timestamps), so replay after a crash is idempotent.
 - Run one worker per state prefix.
-- Operations that take noticeable time print counts every few seconds (frames, stages).
+- Operations that take noticeable time print counts or a percentage every few seconds (frames, stages, uploads of 1 MB or more).
+- The worker service must stay up: per-batch failures are logged and skipped, B2 errors back off and retry; only start-up errors exit.
+- `B2Store.trackWrites()` is for the demo and tests only; a long-running service must not retain every upload.
 - Errors are one short line with a distinct exit code: 2 configuration, 3 model, 4 B2, 5 batch, 6 token.
 - The model SHA-1 is verified before DJL loads it. Never use Ultralytics YOLO or RT-DETR packages (AGPL).
