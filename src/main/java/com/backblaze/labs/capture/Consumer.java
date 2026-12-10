@@ -56,6 +56,9 @@ public final class Consumer {
     }
 
     public byte[] getAbsolute(Handoff.Grant grant, String fullName) throws CaptureException {
+        if (grant.downloadUrl() == null || !grant.downloadUrl().startsWith("https://")) {
+            throw new CaptureException(CaptureException.CONFIG, "the grant's download URL must be https:// so the token is never sent in clear");
+        }
         StringBuilder path = new StringBuilder(grant.downloadUrl()).append("/file/").append(enc(grant.bucket()));
         for (String seg : fullName.split("/")) path.append('/').append(enc(seg));
         HttpRequest req = HttpRequest.newBuilder(URI.create(path.toString())).timeout(Duration.ofSeconds(60))

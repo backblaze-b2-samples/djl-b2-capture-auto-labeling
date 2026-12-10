@@ -51,10 +51,12 @@ public final class Config {
         } catch (NumberFormatException e) {
             throw new CaptureException(CaptureException.CONFIG, "B2_DETECTION_THRESHOLD must be a number between 0 and 1");
         }
-        if (threshold <= 0 || threshold >= 1) throw new CaptureException(CaptureException.CONFIG, "B2_DETECTION_THRESHOLD must be between 0 and 1");
+        if (!(threshold > 0 && threshold < 1)) throw new CaptureException(CaptureException.CONFIG, "B2_DETECTION_THRESHOLD must be between 0 and 1");
         cacheDir = Path.of(v.getOrDefault("B2_CACHE_DIR", ".local/cache"));
         webhookSecret = v.getOrDefault("B2_WEBHOOK_SECRET", "");
         webhookPort = intOf(v, "B2_WEBHOOK_PORT", 8080);
+        if (pollSeconds < 1) throw new CaptureException(CaptureException.CONFIG, "B2_POLL_SECONDS must be at least 1");
+        if (webhookPort < 0 || webhookPort > 65535) throw new CaptureException(CaptureException.CONFIG, "B2_WEBHOOK_PORT must be between 0 and 65535");
     }
 
     public static Config load() throws CaptureException {

@@ -26,6 +26,7 @@ import java.util.List;
  */
 public final class Detector implements AutoCloseable {
     static final int SIZE = 640;
+    static final long MAX_PIXELS = 50_000_000L;
     static final String[] LABELS = {
         "person", "bicycle", "car", "motorbike", "aeroplane", "bus", "train", "truck", "boat", "traffic light",
         "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
@@ -52,6 +53,16 @@ public final class Detector implements AutoCloseable {
     }
 
     public synchronized List<Detection> detect(byte[] imageBytes) throws Exception {
+        try (javax.imageio.stream.ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(imageBytes))) {
+            java.util.Iterator<javax.imageio.ImageReader> readers = iis == null ? java.util.Collections.emptyIterator() : ImageIO.getImageReaders(iis);
+            if (readers.hasNext()) {
+                javax.imageio.ImageReader r = readers.next();
+                try {
+                    r.setInput(iis);
+                    if ((long) r.getWidth(0) * r.getHeight(0) > MAX_PIXELS) throw new IOException("frame is larger than " + MAX_PIXELS / 1_000_000 + " megapixels");
+                } finally { r.dispose(); }
+            }
+        }
         BufferedImage img = ImageIO.read(new ByteArrayInputStream(imageBytes));
         if (img == null) throw new IOException("frame is not a decodable image");
         int w = img.getWidth();

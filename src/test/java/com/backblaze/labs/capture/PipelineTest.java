@@ -176,4 +176,45 @@ class PipelineTest {
         assertNotNull(store.infoOrNull(cfg.batchPrefix("after-bad") + "manifest.json"));
         assertTrue(logBytes.toString().substring(mark).contains("batch tampered skipped for now"));
     }
+
+    @Test @Order(9) void aMalformedDescriptorSkipsTheBatchInsteadOfCrashingTheService() throws Exception {
+        String prefix = cfg.batchPrefix("malformed");
+        store.upload(prefix + "frames/bicycle.jpg", Files.readAllBytes(Path.of("fixtures/bicycle.jpg")), "image/jpeg");
+        store.upload(prefix + "descriptor.json", "{\"batch\":\"malformed\"}".getBytes(), "application/json");
+        int mark = logBytes.size();
+        worker().runTolerantPass();   // must not throw
+        assertTrue(logBytes.toString().substring(mark).contains("batch malformed skipped for now"));
+        assertNull(store.infoOrNull(prefix + "manifest.json"));
+    }
+
+    @Test @Order(10) void aCorruptStateObjectIsTreatedAsEmpty() throws Exception {
+        store.upload(cfg.statePath(), "garbage{".getBytes(), "application/json");
+        int mark = logBytes.size();
+        worker().runTolerantPass();   // rescans; finished results are not rewritten
+        assertTrue(logBytes.toString().substring(mark).contains("state/worker.json is unreadable"));
+    }
+
+    @Test @Order(11) @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "B2_WEBHOOK_TESTS", matches = "1")
+    void duplicateWebhookEventsAgainstTheSameWorkerDoNotRewriteResults() throws Exception {
+        String b = "hooked";
+        String prefix = cfg.batchPrefix(b);
+        Worker w = worker();
+        try (Webhook hook = new Webhook(0, WebhookTest.SECRET, w::hint, log)) {
+            hook.start();
+            Producer.uploadBatch(cfg, store, b, frames("dog-on-dirt-road.jpg"), log);
+            String ev = WebhookTest.body("evt-1", prefix + "frames/dog-on-dirt-road.jpg");
+            assertEquals(200, WebhookTest.post(hook, ev, WebhookTest.sign(ev, WebhookTest.SECRET)));
+            assertEquals(200, WebhookTest.post(hook, ev, WebhookTest.sign(ev, WebhookTest.SECRET)), "duplicate delivery");
+            String bad = ev.replace("dog-on", "cat-on");
+            assertEquals(401, WebhookTest.post(hook, bad, WebhookTest.sign(ev, WebhookTest.SECRET)));
+            assertEquals(1, w.hintedCount(), "one verified event, the duplicate and the tampered one add nothing");
+            assertEquals(1, w.runTolerantPass());
+            String det = prefix + "detections/dog-on-dirt-road.json";
+            String id = store.infoOrNull(det).getFileId();
+            assertEquals(200, WebhookTest.post(hook, ev, WebhookTest.sign(ev, WebhookTest.SECRET)));
+            assertEquals(0, w.runTolerantPass());
+            assertEquals(id, store.infoOrNull(det).getFileId(), "the result was not rewritten");
+            assertNotNull(store.infoOrNull(prefix + "manifest.json"));
+        }
+    }
 }

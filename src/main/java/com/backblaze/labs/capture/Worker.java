@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
  * descriptor is satisfied. Names are deterministic, so replaying after a crash is idempotent.
  */
 public final class Worker {
+    private static final long MAX_FRAME_BYTES = 25_000_000;
     private static final Pattern FRAME_EXT = Pattern.compile("(?i)\\.(jpe?g|png)$");
 
     private final Config config;
@@ -74,7 +75,11 @@ public final class Worker {
     /** The continuous service's pass: a failing batch is logged and skipped, other batches still run. */
     int runTolerantPass() throws CaptureException { return pass(true); }
 
+    private static final long RETRY_FAILED_MS = 60_000;
     private final Set<String> reported = new HashSet<>();
+    private final Map<String, Long> failedUntil = new java.util.HashMap<>();
+
+    int hintedCount() { return hinted.size(); }
 
     /**
      * A tolerant pass (the continuous service) logs one line for a batch that fails for its own reasons (bad frame,
@@ -90,12 +95,17 @@ public final class Worker {
         for (String batch : new TreeSet<>(store.listFolders(config.capturePrefix()))) {
             if (stop) break;
             if (finalized.contains(batch)) continue;
+            if (tolerant && failedUntil.getOrDefault(batch, 0L) > System.currentTimeMillis()) continue;   // back off a failing batch
             try {
                 processed += processBatch(batch, cursor, done);
-                reported.remove(batch);
-            } catch (CaptureException e) {
+                failedUntil.remove(batch);
+            } catch (CaptureException | RuntimeException ex) {
+                CaptureException e = ex instanceof CaptureException c ? c
+                    : new CaptureException(CaptureException.BATCH, "unreadable batch data (" + ex.getClass().getSimpleName() + ")", ex);
+                if (!tolerant && ex instanceof RuntimeException r) throw r;      // strict mode keeps the original failure
                 if (!tolerant || e.exitCode() == CaptureException.B2) throw e;
-                if (reported.add(batch + e.getMessage())) log.printf("batch %s skipped for now: %s%n", batch, e.getMessage());
+                failedUntil.put(batch, System.currentTimeMillis() + RETRY_FAILED_MS);
+                if (reported.add(batch + "|" + e.getMessage())) log.printf("batch %s skipped for now: %s%n", batch, e.getMessage());
             }
         }
         return processed;
@@ -109,6 +119,10 @@ public final class Worker {
             // Only images directly under frames/ are inferred; detections/, the descriptor, the manifest and state are never inputs.
             String rel = e.getKey().substring(prefix.length());
             if (rel.startsWith("frames/") && rel.indexOf('/', 7) < 0 && FRAME_EXT.matcher(rel).find()) fs.add(e.getValue());
+        }
+        Set<String> stems = new HashSet<>();
+        for (B2FileVersion f : fs) {
+            if (!stems.add(frameId(f.getFileName()))) throw new CaptureException(CaptureException.BATCH, "two frames share the id " + frameId(f.getFileName()));
         }
         int processed = 0;
         int i = 0;
@@ -129,6 +143,9 @@ public final class Worker {
     }
 
     private void inferFrame(String batch, B2FileVersion frame, int index, int total) throws CaptureException {
+        if (frame.getContentLength() > MAX_FRAME_BYTES) {
+            throw new CaptureException(CaptureException.BATCH, "frame " + frame.getFileName() + " is larger than " + MAX_FRAME_BYTES / 1_000_000 + " MB");
+        }
         byte[] bytes = store.download(frame.getFileName());
         String sha1 = Sha1.of(bytes);
         if (!sha1.equals(frame.getContentSha1())) {
@@ -160,7 +177,7 @@ public final class Worker {
         B2FileVersion d = store.infoOrNull(prefix + "descriptor.json");
         if (d == null) return false;
         byte[] descBytes = store.download(prefix + "descriptor.json");
-        Json.Descriptor desc = Json.read(descBytes, Json.Descriptor.class);
+        Json.Descriptor desc = Json.checked(Json.read(descBytes, Json.Descriptor.class));
         List<Json.ManifestEntry> entries = new ArrayList<>();
         int missing = 0;
         for (Json.Entry want : desc.frames()) {
@@ -198,7 +215,14 @@ public final class Worker {
 
     private Json.State loadState() throws CaptureException {
         if (store.infoOrNull(config.statePath()) == null) return new Json.State("", List.of());
-        Json.State s = Json.read(store.download(config.statePath()), Json.State.class);
+        Json.State s;
+        try {
+            s = Json.read(store.download(config.statePath()), Json.State.class);
+        } catch (CaptureException e) {
+            if (e.exitCode() != CaptureException.BATCH) throw e;
+            log.println("state/worker.json is unreadable; rescanning from scratch (results already written are kept)");
+            return new Json.State("", List.of());
+        }
         return new Json.State(s.cursor() == null ? "" : s.cursor(), s.finalized() == null ? List.of() : s.finalized());
     }
 

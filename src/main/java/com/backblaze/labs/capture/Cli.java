@@ -14,11 +14,14 @@ public final class Cli {
           demo [frames-dir]                   finite end-to-end run under an isolated prefix
         """;
 
+    private static volatile boolean shuttingDown;
+
     private Cli() {}
 
     public static void main(String[] a) {
         try {
-            System.exit(run(a));
+            int code = run(a);
+            if (!shuttingDown) System.exit(code);
         } catch (CaptureException e) {
             System.err.println("error: " + e.getMessage());
             System.exit(e.exitCode());
@@ -67,6 +70,7 @@ public final class Cli {
                         }
                         Thread main = Thread.currentThread();
                         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                            shuttingDown = true;
                             w.stop();
                             try { main.join(15_000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
                         }));
@@ -91,7 +95,13 @@ public final class Cli {
             }
             case "consume": {
                 if (a.length < 3) { System.err.print(USAGE); return 2; }
-                Handoff.Grant g = new com.google.gson.Gson().fromJson(java.nio.file.Files.readString(Path.of(a[1])), Handoff.Grant.class);
+                Handoff.Grant g;
+                try {
+                    g = new com.google.gson.Gson().fromJson(java.nio.file.Files.readString(Path.of(a[1])), Handoff.Grant.class);
+                } catch (java.io.IOException | com.google.gson.JsonParseException e) {
+                    throw new CaptureException(CaptureException.CONFIG, "cannot read a grant from " + a[1]);
+                }
+                if (g == null) throw new CaptureException(CaptureException.CONFIG, "the grant file is empty");
                 System.out.println(new Consumer().fetch(g, Path.of(a[2])) + " frame(s) downloaded and verified");
                 return 0;
             }

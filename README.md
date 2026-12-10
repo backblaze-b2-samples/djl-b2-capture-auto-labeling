@@ -29,6 +29,10 @@ uploading model.onnx (82 MB)
 uploading model.onnx: 5%
 [... one line every few seconds ...]
 uploading model.onnx: 100%
+downloading model.onnx (82 MB)
+downloading model.onnx: 40%
+[... one line every few seconds ...]
+downloading model.onnx: 100%
 stage 2/5: model verified (SHA-1 matches the pin); starting the worker
 stage 3/5: uploading a batch (frames out of order, descriptor last)
 uploaded frame 1/3
@@ -51,7 +55,7 @@ cleanup: removed 13 object(s) written by this run
 ## Clean up
 
 The demo and tests write only under `create-sample/djl-b2-capture-auto-labeling/<nonce>/` and delete exactly the object
-versions they wrote when they finish. `make clean` removes the local build, model cache and demo output.
+versions they wrote when they finish. `make clean` removes the local build, the model cache under `.local/cache` and the demo output; the downloaded model in `.local/model/` stays (delete it by hand to reclaim 82 MB).
 
 ## How it works
 
@@ -76,11 +80,14 @@ Commands: `./gradlew run --args=worker`, `--args="upload-model"`, `--args="uploa
 
 ## Verified here
 
-Run on 2026-12-09, Apple M4 Max, osx-arm64, JDK 21 (Temurin), Gradle 9.9.3, against a private B2 bucket with real inference and
-no mocks. `make test` covers: real detections on three fixtures (bicycle, dog, cars), an explicit empty result, model SHA-1
+Run on 2026-12-09, Apple M4 Max, osx-arm64, JDK 21 (Temurin 21.0.13), Gradle 9.9.3, DJL 0.40.0 with ONNX Runtime 1.21.1 CPU,
+b2-sdk-core and b2-sdk-httpclient 6.5.0, against a private B2 bucket with real inference and no mocks. Commands: `make test`
+(and `B2_WEBHOOK_TESTS=1 make test`) and `make demo`; the demo stage timings depend on your upload speed (minutes for the 82 MB model).
+`make test` covers: real detections on three fixtures (bicycle, dog, cars), an explicit empty result, model SHA-1
 rejection, out-of-order frames with the manifest written last, manifest checksums and identities, restart between output and
 checkpoint without rewriting a finished result, a descriptor mismatch refused, and token downloads that reject another batch,
-the model and state objects, and an expired token.
+the model and state objects, and an expired token. It also covers a malformed descriptor and a corrupt state object, which are
+skipped or reset without stopping the service.
 
 Optional webhook: `B2_WEBHOOK_TESTS=1 make test` checks valid, tampered and duplicate deliveries with a locally signed throwaway
 secret. **It has not been validated against real B2 Event Notifications**; that needs an account with them enabled, an HTTPS
@@ -105,7 +112,9 @@ recovery logic. No performance figures are claimed.
 
 - One worker per state prefix; polling is the default and webhooks are optional and unproven against real events here.
 - A batch that fails for its own reasons (a frame that does not match its SHA-1, a bad descriptor) is logged and skipped while the service keeps serving other batches; B2 errors are retried with backoff. The finished-batch list in `state/worker.json` grows with history; prune it by hand if you retire old batches.
-- Frames are `.jpg` or `.png`; detection uses COCO's 80 classes at threshold 0.5.
+- Frames are `.jpg` or `.png`, at most 25 MB and 50 megapixels; two frames in a batch may not share a file name stem.
+- Each pass lists the batch folders under `capture/`, so the per-pass cost grows slowly with the number of batches kept in place.
+- Detection uses COCO's 80 classes at threshold 0.5.
 - The consumer download is the one plain HTTPS call outside the SDK, because the SDK cannot attach a download authorization to `downloadByName`.
 - No pricing, egress or performance claims.
 

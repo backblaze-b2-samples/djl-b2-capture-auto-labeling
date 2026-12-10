@@ -2,7 +2,6 @@ package com.backblaze.labs.capture;
 
 import com.backblaze.b2.client.B2StorageClient;
 import com.backblaze.b2.client.B2StorageClientFactory;
-import com.backblaze.b2.client.contentHandlers.B2ContentMemoryWriter;
 import com.backblaze.b2.client.contentSources.B2ByteArrayContentSource;
 import com.backblaze.b2.client.exceptions.B2Exception;
 import com.backblaze.b2.client.exceptions.B2ForbiddenException;
@@ -69,6 +68,7 @@ public final class B2Store implements AutoCloseable {
                 });
             }
             B2FileVersion v = client.uploadSmallFile(b.build());
+            if (data.length >= PROGRESS_FROM_BYTES && progress != null) progress.printf("uploading %s: 100%%%n", name.substring(name.lastIndexOf('/') + 1));
             if (trackWrites) synchronized (written) { written.add(v); }
             return v;
         } catch (B2Exception e) {
@@ -78,9 +78,9 @@ public final class B2Store implements AutoCloseable {
 
     public byte[] download(String name) throws CaptureException {
         try {
-            B2ContentMemoryWriter sink = B2ContentMemoryWriter.build();
+            ProgressSink sink = new ProgressSink(name.substring(name.lastIndexOf('/') + 1), progress);
             client.downloadByName(bucket.getBucketName(), name, sink);
-            return sink.getBytes();
+            return sink.bytes();
         } catch (B2Exception e) {
             throw wrap("download of " + name + " failed", e);
         }
@@ -157,6 +157,37 @@ public final class B2Store implements AutoCloseable {
             }
         }
         return n;
+    }
+
+    /** Reads a download into memory, printing a percentage every few seconds for objects of 1 MB or more. */
+    private static final class ProgressSink implements com.backblaze.b2.client.contentHandlers.B2ContentSink {
+        private final String shortName;
+        private final java.io.PrintStream out;
+        private byte[] result = new byte[0];
+
+        ProgressSink(String shortName, java.io.PrintStream out) { this.shortName = shortName; this.out = out; }
+
+        @Override public void readContent(com.backblaze.b2.client.contentSources.B2Headers headers, java.io.InputStream in) throws java.io.IOException {
+            long total = headers.getContentLength();
+            boolean show = out != null && total >= PROGRESS_FROM_BYTES;
+            if (show) out.printf("downloading %s (%d MB)%n", shortName, total / 1_000_000);
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream((int) Math.max(32, Math.min(total, 1 << 30)));
+            byte[] chunk = new byte[64 * 1024];
+            long last = System.currentTimeMillis();
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                buf.write(chunk, 0, n);
+                long now = System.currentTimeMillis();
+                if (show && now - last >= PROGRESS_EVERY_MS) {
+                    last = now;
+                    out.printf("downloading %s: %d%%%n", shortName, 100L * buf.size() / Math.max(1, total));
+                }
+            }
+            if (show) out.printf("downloading %s: 100%%%n", shortName);
+            result = buf.toByteArray();
+        }
+
+        byte[] bytes() { return result; }
     }
 
     private static CaptureException wrap(String what, B2Exception e) {

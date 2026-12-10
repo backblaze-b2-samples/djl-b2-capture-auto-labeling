@@ -35,7 +35,7 @@ class WebhookTest {
             + "\"objectName\":\"" + object + "\",\"objectSize\":10,\"objectVersionId\":\"v\",\"matchedRuleName\":\"r\"}]}";
     }
 
-    int post(Webhook w, String body, String sig) throws Exception {
+    static int post(Webhook w, String body, String sig) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + w.port() + "/b2-events"))
             .POST(HttpRequest.BodyPublishers.ofString(body));
         if (sig != null) b.header(Webhook.SIGNATURE_HEADER, sig);

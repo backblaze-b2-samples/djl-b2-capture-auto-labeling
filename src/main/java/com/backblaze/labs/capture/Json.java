@@ -29,6 +29,23 @@ final class Json {
 
     static byte[] write(Object o) { return (GSON.toJson(o) + "\n").getBytes(StandardCharsets.UTF_8); }
 
+    static Descriptor checked(Descriptor d) throws CaptureException {
+        if (d.frames() == null || d.frames().isEmpty()) throw new CaptureException(CaptureException.BATCH, "descriptor lists no frames");
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (Entry e : d.frames()) {
+            if (e == null || blank(e.id()) || blank(e.name()) || blank(e.sha1())) {
+                throw new CaptureException(CaptureException.BATCH, "descriptor has a frame entry without id, name or sha1");
+            }
+            if (e.name().contains("/") || e.name().contains("..")) {
+                throw new CaptureException(CaptureException.BATCH, "descriptor frame name must be a plain file name");
+            }
+            if (!ids.add(e.id())) throw new CaptureException(CaptureException.BATCH, "descriptor repeats frame id " + e.id());
+        }
+        return d;
+    }
+
+    private static boolean blank(String s) { return s == null || s.isBlank(); }
+
     static <T> T read(byte[] data, Class<T> type) throws CaptureException {
         try {
             T t = GSON.fromJson(new String(data, StandardCharsets.UTF_8), type);
