@@ -22,6 +22,7 @@ hands a finished batch to a downstream consumer with a prefix-scoped, time-limit
 | Tests (detector, then real-B2 pipeline, handoff, restart) | `make test` | Yes (the detector tests alone need none) |
 | Opt-in webhook signature test | `B2_WEBHOOK_TESTS=1 make test` | Yes |
 | Demo against real B2 | `make demo` | Yes |
+| Draw the detected boxes on the demo's frames into `.local/demo-out/annotated/` (no B2) | `make annotate` | No |
 | Run the worker | `./gradlew run --args=worker` | Yes |
 | Cleanup of local files | `make clean` | No |
 
@@ -49,6 +50,7 @@ Requires JDK 21 (`JAVA_HOME`) and Gradle (the `./gradlew` wrapper downloads its 
 - Run one worker per state prefix.
 - Operations that take noticeable time print counts or a percentage every few seconds (frames, stages, uploads of 1 MB or more).
 - The worker service must stay up: per-batch failures are logged and skipped, B2 errors back off and retry; only start-up errors exit.
+- `Annotator` (the `annotate` command) is for a person to check results by eye; it reads a downloaded batch and never touches B2.
 - `B2Store.trackWrites()` is for the demo and tests only; a long-running service must not retain every upload.
 - Errors are one short line with a distinct exit code: 2 configuration, 3 model, 4 B2, 5 batch, 6 token.
 - The model SHA-1 is verified before DJL loads it. Never use Ultralytics YOLO or RT-DETR packages (AGPL).

@@ -133,12 +133,12 @@ public final class Worker {
             inferFrame(batch, f, i, fs.size());
             cursor[0] = f.getFileName();
             processed++;
-            saveState(new Json.State(cursor[0], done));                              // checkpoint only after the output is durable
         }
-        if (!stop && finalizeBatch(batch)) {
-            done.add(batch);
-            saveState(new Json.State(cursor[0], done));
-        }
+        boolean finished = !stop && finalizeBatch(batch);
+        if (finished) done.add(batch);
+        // One checkpoint per batch pass, after every output in it is durable: fewer hidden object versions than per frame.
+        // A crash before it loses nothing, because each result object already exists and is skipped on replay.
+        if (processed > 0 || finished) saveState(new Json.State(cursor[0], done));
         return processed;
     }
 

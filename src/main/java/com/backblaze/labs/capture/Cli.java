@@ -12,6 +12,7 @@ public final class Cli {
           handoff <batch-id> [seconds]        print a time-limited, batch-scoped download grant as JSON
           consume <grant.json> <out-dir>      download a finished batch with a grant, verifying checksums
           demo [frames-dir]                   finite end-to-end run under an isolated prefix
+          annotate [results-dir] [out-dir]    draw the detected boxes on a downloaded batch's frames (no B2; default .local/demo-out)
         """;
 
     private static volatile boolean shuttingDown;
@@ -103,6 +104,13 @@ public final class Cli {
                 }
                 if (g == null) throw new CaptureException(CaptureException.CONFIG, "the grant file is empty");
                 System.out.println(new Consumer().fetch(g, Path.of(a[2])) + " frame(s) downloaded and verified");
+                return 0;
+            }
+            case "annotate": {
+                Path in = Path.of(a.length > 1 ? a[1] : ".local/demo-out");
+                Path outDir = Path.of(a.length > 2 ? a[2] : ".local/demo-out/annotated");
+                int n = Annotator.run(in, outDir, System.out);
+                System.out.println(n + " annotated image(s) written to " + outDir);
                 return 0;
             }
             case "demo": {

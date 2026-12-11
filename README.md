@@ -75,8 +75,11 @@ versions they wrote when they finish. `make clean` removes the local build, the 
 6. **Hand off.** `handoff <batch>` asks B2 for a download authorization limited to `capture/<batch>/` and a short lifetime.
    The consumer downloads the batch with that token and verifies every checksum, without an application key.
 
+To check the results by eye, `make annotate` draws every detected box and label on the demo's frames and writes PNGs to
+`.local/demo-out/annotated/` (it reads the batch the demo downloaded and never touches B2).
+
 Commands: `./gradlew run --args=worker`, `--args="upload-model"`, `--args="upload-batch <id> <dir>"`,
-`--args="handoff <id> [seconds]"`, `--args="consume <grant.json> <out-dir>"`, `--args=demo`.
+`--args="handoff <id> [seconds]"`, `--args="consume <grant.json> <out-dir>"`, `--args=demo`, `--args=annotate`.
 
 ## Verified here
 
@@ -113,6 +116,7 @@ recovery logic. No performance figures are claimed.
 - One worker per state prefix; polling is the default and webhooks are optional and unproven against real events here.
 - A batch that fails for its own reasons (a frame that does not match its SHA-1, a bad descriptor) is logged and skipped while the service keeps serving other batches; B2 errors are retried with backoff. The finished-batch list in `state/worker.json` grows with history; prune it by hand if you retire old batches.
 - Frames are `.jpg` or `.png`, at most 25 MB and 50 megapixels; two frames in a batch may not share a file name stem.
+- `state/worker.json` is rewritten once per batch pass, so B2 keeps a version of it each time; add a lifecycle rule if that matters to you.
 - Each pass lists the batch folders under `capture/`, so the per-pass cost grows slowly with the number of batches kept in place.
 - Detection uses COCO's 80 classes at threshold 0.5.
 - The consumer download is the one plain HTTPS call outside the SDK, because the SDK cannot attach a download authorization to `downloadByName`.

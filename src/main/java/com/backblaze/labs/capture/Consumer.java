@@ -56,6 +56,9 @@ public final class Consumer {
     }
 
     public byte[] getAbsolute(Handoff.Grant grant, String fullName) throws CaptureException {
+        if (grant == null || blank(grant.bucket()) || blank(grant.prefix()) || blank(grant.token())) {
+            throw new CaptureException(CaptureException.CONFIG, "the grant must have a downloadUrl, bucket, prefix and token");
+        }
         if (grant.downloadUrl() == null || !grant.downloadUrl().startsWith("https://")) {
             throw new CaptureException(CaptureException.CONFIG, "the grant's download URL must be https:// so the token is never sent in clear");
         }
@@ -79,6 +82,8 @@ public final class Consumer {
             throw new CaptureException(CaptureException.B2, "download interrupted", e);
         }
     }
+
+    private static boolean blank(String s) { return s == null || s.isBlank(); }
 
     private static Path confined(Path root, String rel) throws CaptureException {
         Path p = root.resolve(rel).normalize();

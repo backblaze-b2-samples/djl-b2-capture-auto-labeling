@@ -2,7 +2,7 @@
 MODEL_URL = https://huggingface.co/onnx-community/rtdetr_r18vd/resolve/f2bee7444f4c29003df7e9ef07c4c1c6632eca6f/onnx/model.onnx
 MODEL_SHA256 = 11843b02455cc24009aed24d4c40db721b1093be5ccd6bbe7b9c441abb1d0558
 
-.PHONY: setup test demo clean
+.PHONY: setup test demo annotate clean
 setup:
 	@mkdir -p .local/model
 	@if [ ! -f .local/model/model.onnx ]; then curl -fsSL -o .local/model/model.onnx "$(MODEL_URL)"; fi
@@ -13,6 +13,9 @@ test: setup
 
 demo: setup
 	./gradlew -q run --args=demo
+
+annotate:
+	./gradlew -q run --args=annotate
 
 clean:
 	./gradlew clean
