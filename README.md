@@ -49,7 +49,7 @@ consumer verified 3 frame(s) and their detections into .local/demo-out (token li
   bicycle: 2 detection(s)
   car-park: 11 detection(s)
   dog-on-dirt-road: 1 detection(s)
-cleanup: removed 13 object(s) written by this run
+cleanup: removed 10 object(s) written by this run
 ```
 
 ## Clean up
@@ -78,7 +78,7 @@ versions they wrote when they finish. `make clean` removes the local build, the 
 To check the results by eye, `make annotate` draws every detected box and label on the demo's frames and writes PNGs to
 `.local/demo-out/annotated/` (it reads the batch the demo downloaded and never touches B2).
 
-Commands: `./gradlew run --args=worker`, `--args="upload-model"`, `--args="upload-batch <id> <dir>"`,
+Commands: `./gradlew run --args=worker` (add `--once` for a single pass, or `--webhook` for the optional webhook), `--args="upload-model"`, `--args="upload-batch <id> <dir>"`,
 `--args="handoff <id> [seconds]"`, `--args="consume <grant.json> <out-dir>"`, `--args=demo`, `--args=annotate`.
 
 ## Verified here
